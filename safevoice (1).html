@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>セーフボイス</title>
+<meta name="claude:search" content="指差し呼称の声出しを確認するスマホ用ツール。作業の始めに開始ボタンを押すと声を文字にして、決めた呼称の言葉（進行方向ヨシ、検電ヨシなど）が言えたかを項目ごとに点灯させる。黄色と黒の安全標識のような見た目で、終了後に結果をコピーして送れる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 現場の道具。短く、大きく、迷わせない
+   IDEA: 工事現場の安全標識と点検表
+   PICTURE: 呼称項目が1つずつ点灯するチェック盤そのもの
+   COLOUR and TYPE: 安全黄 #ffd400・黒・合図の緑と赤 / Noto Sans JP 900
+   LAYOUT: 縦1列。上に大ボタン、下にチェック盤、最後に履歴 */
+:root{color-scheme:light dark;--bg:light-dark(#f6f4ec,#111);--card:light-dark(#fff,#1d1d1d);--ink:light-dark(#141414,#f2f2f2);--sub:light-dark(#5b5b5b,#a9a9a9);--y:#ffd400;--k:#141414;--ok:#12893a;--warn:#c77700;--ng:#c8102e;--line:light-dark(#dedad0,#333)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+button,input,textarea{font:inherit}
+button{cursor:pointer;min-height:44px;border-radius:12px;border:2px solid var(--ink);background:var(--card);color:var(--ink);font-weight:700;padding:8px 14px}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:0 16px 40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--y);color:var(--k);border-bottom:8px solid var(--k);background-image:repeating-linear-gradient(-45deg,transparent 0 18px,rgba(0,0,0,.07) 18px 36px)}
+.top .wrap{padding-block:18px 16px;display:flex;align-items:center;gap:12px}
+.top h1{margin:0;font-size:34px;line-height:1.05;font-weight:900;flex:1}
+.top small{display:block;font-size:13px;font-weight:700}
+.badge{background:var(--k);color:var(--y);font-weight:900;border-radius:8px;padding:4px 10px;font-size:13px;white-space:nowrap}
+</style>
+<header class="top"><div class="wrap"><h1>セーフボイス<small>指差し呼称の声出しチェック</small></h1><span class="badge">試作版</span></div></header>
+
+<style>
+.ctrl{margin-top:18px;display:grid;gap:10px}
+.go{min-height:96px;font-size:28px;font-weight:900;border:4px solid var(--k);background:var(--y);color:var(--k);border-radius:18px;box-shadow:0 6px 0 var(--k)}
+.go:active{transform:translateY(4px);box-shadow:0 2px 0 var(--k)}
+.go.rec{background:var(--ng);color:#fff;border-color:var(--k)}
+.stat{display:flex;justify-content:space-between;gap:10px;align-items:center;font-weight:700}
+.time{font-size:32px;font-weight:900;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--sub);margin-right:6px;vertical-align:1px}
+.rec-on .dot{background:var(--ng);animation:bl 1s infinite}@keyframes bl{50%{opacity:.2}}
+.note{font-size:14px;color:var(--sub);margin:0}
+.alert{background:var(--ng);color:#fff;border-radius:12px;padding:10px 14px;font-weight:700;display:none}
+.alert.show{display:block}
+.mic{display:grid;gap:8px;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:10px}
+.mic select{flex:1;font-size:16px;min-height:44px;border:2px solid var(--line);border-radius:12px;padding:6px 10px;background:var(--card);color:var(--ink)}
+.meter{flex:1;align-self:center;height:16px;border-radius:8px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
+.meter span{display:block;height:100%;width:0;background:var(--ok);transition:width .1s}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.site{display:flex;gap:8px;align-items:center}.site input{flex:1;font-size:16px;min-height:44px;border:2px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--card);color:var(--ink)}
+</style>
+<main class="wrap">
+<section class="ctrl" id="ctrl">
+  <div class="site"><label for="siteName" style="font-weight:700;white-space:nowrap">現場</label><input id="siteName" placeholder="電柱番号や現場名（なくても可）"></div>
+  <div class="mic" id="micBox" hidden>
+    <div class="site"><label for="micSel" style="font-weight:700;white-space:nowrap">マイク</label><select id="micSel"><option value="">スマホ本体（標準）</option></select></div>
+    <div class="row" style="margin-top:0"><button id="micTest">マイクを確かめる</button><span class="meter"><span id="lvl"></span></span></div>
+    <p class="note" id="micNote">「マイクを確かめる」を押して許可すると、Shokzなどのマイクが一覧に出ます。しゃべってバーが動けば、そのマイクで拾えています。</p>
+  </div>
+  <button class="go" id="goBtn">作業開始（録音）</button>
+  <div class="stat"><span id="stTxt"><span class="dot"></span>待機中</span><span class="time" id="timer">00:00</span></div>
+  <div class="alert" id="stopAlert">音声の聞き取りが止まりました。もう一度ボタンを押すと続きから再開します。</div>
+  <p class="note" id="engineNote">準備中…</p>
+</section>
+
+<style>
+.board{margin-top:22px;background:var(--card);border:3px solid var(--k);border-radius:16px;overflow:hidden}
+.board h2{margin:0;background:var(--k);color:var(--y);font-size:18px;padding:10px 14px;display:flex;justify-content:space-between}
+.item{display:grid;grid-template-columns:52px 1fr auto;align-items:center;gap:10px;padding:12px 14px;border-top:1px solid var(--line)}
+.item:first-of-type{border-top:0}
+.mk{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:22px;border:3px solid var(--line);color:var(--sub);transition:.2s}
+.item.ok .mk{background:var(--ok);border-color:var(--ok);color:#fff;transform:scale(1.08)}
+.item.half .mk{background:var(--warn);border-color:var(--warn);color:#fff}
+.item.ng .mk{background:var(--ng);border-color:var(--ng);color:#fff}
+.nm{font-size:22px;font-weight:900;line-height:1.2}
+.cnt{font-size:14px;color:var(--sub);white-space:nowrap}
+.legend{font-size:13px;color:var(--sub);padding:8px 14px;border-top:1px solid var(--line)}
+</style>
+<section class="board" aria-live="polite">
+  <h2><span>呼称チェック盤</span><span id="score">0 / 0</span></h2>
+  <div id="items"></div>
+  <div class="legend">緑＝言えた（「〇〇ヨシ」まで聞き取れた）　橙＝言葉は聞こえたが「ヨシ」が聞き取れない　赤＝聞こえなかった（終了時）</div>
+</section>
+
+<style>
+.box{margin-top:18px;background:var(--card);border:2px solid var(--line);border-radius:16px;padding:14px}
+.box h3{margin:0 0 8px;font-size:18px}
+.live{min-height:80px;max-height:220px;overflow:auto;font-size:15px;white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px}
+.live i{color:var(--sub)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.res{display:none}.res.show{display:block}
+.ai{font-size:15px;white-space:pre-wrap;margin-top:8px}
+details summary{font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center}
+textarea{width:100%;min-height:150px;font-size:16px;border:2px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);color:var(--ink)}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{border-top:1px solid var(--line);padding:10px 0;display:flex;justify-content:space-between;gap:10px}
+.hist b{white-space:nowrap}
+.sample{font-size:13px;color:var(--sub)}
+</style>
+<section class="box"><h3>聞き取った文字</h3><div class="live" id="live"><i>作業開始を押すと、ここに声が文字で出ます。</i></div></section>
+
+<section class="box res" id="resBox">
+  <h3>今回の結果</h3>
+  <div id="resSum" style="font-weight:700"></div>
+  <div class="row"><button id="copyBtn">結果をコピー（LINEに貼る用）</button><button id="aiBtn" hidden>AIで聞き間違いも含めて再チェック</button></div>
+  <div class="ai" id="aiOut"></div>
+</section>
+
+<section class="box"><details><summary>呼称の言葉を変える</summary>
+  <p class="note">1行に1項目。「表示名=聞き間違えやすい書き方,…」の形で、別の書き方も足せます。表示名の最後に「!」を付けると、「ヨシ」がなくても言えたことにします（作業開始・作業終了など）。</p>
+  <textarea id="cfg"></textarea>
+  <div class="row"><button id="saveCfg">保存</button><button id="resetCfg">最初の6つに戻す</button></div>
+</details></section>
+
+<section class="box"><h3>これまでの記録（この端末だけ）</h3><ul class="hist" id="hist"></ul></section>
+</main>
+
+<script>
+{
+const DEF=`作業開始!=さぎょうかいし,作業かいし,作業を開始
+進行方向=しんこうほうこう,振興方向,進行方行,信号方向
+検電=けんでん,献電,県電,健電,研電,検定
+赤テープ=あかてーぷ,赤てーぷ,赤いテープ
+輪止め=わどめ,輪留め,わとめ,和止め,わ止め
+作業終了!=さぎょうしゅうりょう,作業しゅうりょう,作業を終了,作業終わり`;
+const YOSHI=['よし','良し','善し','吉','義','好し'];
+const $=id=>document.getElementById(id);
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const hira=s=>s.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/[\s、。・ー「」！!？?]/g,'');
+let cfgText=ls.get('sv_cfg',DEF);
+if(!cfgText.includes('作業開始')){cfgText='作業開始!=さぎょうかいし,作業かいし,作業を開始\n'+cfgText.trim()+'\n作業終了!=さぎょうしゅうりょう,作業しゅうりょう,作業を終了,作業終わり';ls.set('sv_cfg',cfgText)}
+let startClock='',items=[],finalTxt='',partial='',recording=false,t0=0,elapsed=0,tick=null,engine=null,lock=null,sample=null,last=null;
+
+function parse(){items=cfgText.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const[n,a='']=l.split('=');const raw=n.trim(),noY=raw.endsWith('!'),name=noY?raw.slice(0,-1):raw;return{name,noY,keys:[name,...a.split(',')].map(x=>hira(x.trim())).filter(Boolean),hit:0,full:0}})}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function detect(){
+  const t=hira(finalTxt+partial);
+  for(const it of items){it.hit=0;it.full=0;
+    for(const k of it.keys){let i=t.indexOf(k);while(i>-1){it.hit++;const after=t.slice(i+k.length,i+k.length+5);if(it.noY||YOSHI.some(y=>after.includes(hira(y))))it.full++;i=t.indexOf(k,i+k.length)}}}
+  render();
+}
+function render(done){
+  $('items').innerHTML=items.map(it=>{const c=it.full?'ok':it.hit?'half':done?'ng':'';const m=it.full?'✓':it.hit?'△':done?'✕':'';
+    return`<div class="item ${c}"><div class="mk">${m}</div><div class="nm">${esc(it.name)}${it.noY?'':'ヨシ'}</div><div class="cnt">${it.full?it.full+'回':it.hit?'ヨシ?':''}</div></div>`}).join('');
+  $('score').textContent=`${items.filter(i=>i.full).length} / ${items.length}`;
+}
+function showLive(){const el=$('live');el.innerHTML=finalTxt||partial?esc(finalTxt)+(partial?`<i>${esc(partial)}</i>`:''):'<i>まだ声は入っていません。</i>';el.scrollTop=el.scrollHeight}
+const clock=()=>{const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
+function setUI(){
+  $('goBtn').textContent=recording?'作業終了（チェック）':elapsed?'再開する':'作業開始（録音）';
+  $('goBtn').classList.toggle('rec',recording);$('ctrl').classList.toggle('rec-on',recording);
+  $('stTxt').innerHTML=`<span class="dot"></span>${recording?'聞き取り中':elapsed?'一時停止中':'待機中'}`;
+}
+async function keepAwake(on){try{if(on&&navigator.wakeLock)lock=await navigator.wakeLock.request('screen');else if(lock){await lock.release();lock=null}}catch(e){}}
+
+/* 音声の聞き取りエンジン：claude.aiの中ならdictation、単体のPWAならブラウザの音声認識 */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,micStream=null,micUsed=false,actx=null,raf=0;
+
+/* マイクの選択（単体のアプリとして開いたときだけ使える） */
+async function openMic(){
+  const id=$('micSel').value;
+  if(micStream)micStream.getTracks().forEach(t=>t.stop());
+  micStream=await navigator.mediaDevices.getUserMedia({audio:id?{deviceId:{exact:id},echoCancellation:true,noiseSuppression:true,autoGainControl:true}:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  ls.set('sv_mic',id);
+  const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+  const keep=$('micSel').value;
+  $('micSel').innerHTML='<option value="">スマホ本体（標準）</option>'+devs.filter(d=>d.deviceId&&d.deviceId!=='default').map(d=>`<option value="${esc(d.deviceId)}">${esc(d.label||'マイク')}</option>`).join('');
+  $('micSel').value=devs.some(d=>d.deviceId===keep)?keep:'';
+  meter();
+  const lbl=micStream.getAudioTracks()[0].label;
+  $('micNote').textContent=`いま使っているマイク：${lbl||'不明'}。しゃべってバーが動けばOKです。`;
+}
+function meter(){
+  try{cancelAnimationFrame(raf);if(actx)actx.close();actx=new AudioContext();const an=actx.createAnalyser();an.fftSize=512;
+    actx.createMediaStreamSource(micStream).connect(an);const buf=new Uint8Array(an.fftSize);
+    const loop=()=>{an.getByteTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v-128));$('lvl').style.width=Math.min(100,m*1.6)+'%';raf=requestAnimationFrame(loop)};loop()}catch(e){}
+}
+$('micTest').addEventListener('click',()=>{openMic().catch(()=>{$('micNote').textContent='マイクを開けませんでした。ブラウザの設定でマイクを許可してください。'})});
+$('micSel').addEventListener('change',()=>{if(micStream)openMic().catch(()=>{$('micNote').textContent='このマイクは開けませんでした。Shokzがつながっているか確かめてください。'})});
+function makeBrowserEngine(){
+  return{start(){rec=new SR();rec.lang='ja-JP';rec.continuous=true;rec.interimResults=true;
+      rec.onresult=e=>{partial='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)finalTxt+=r[0].transcript+'\n';else partial+=r[0].transcript}showLive();detect()};
+      rec.onend=()=>{if(recording){const tr=micStream&&micStream.getAudioTracks()[0];try{if(micUsed&&tr&&tr.readyState==='live')rec.start(tr);else rec.start()}catch(e){unexpected()}}};
+      rec.onerror=e=>{if(e.error==='not-allowed'){recording=false;stopTimer();setUI();$('engineNote').textContent='マイクの許可が出ていません。ブラウザの設定でマイクを許可してください。'}};
+      /* 選んだマイクの音を渡せるChromeなら渡す。だめなら標準のマイクで聞く */
+      const tr=micStream&&micStream.getAudioTracks()[0];
+      if(tr&&tr.readyState==='live'){try{rec.start(tr);micUsed=true;return Promise.resolve()}catch(e){}}
+      micUsed=false;rec.start();return Promise.resolve()},
+    stop(){const r=rec;rec=null;if(r){r.onend=null;r.stop()}return Promise.resolve()}};
+}
+function makeClaudeEngine(d){
+  d.onPartial(({text})=>{partial=text;showLive();detect()});
+  d.onFinal(({text})=>{finalTxt+=text+'\n';partial='';showLive();detect()});
+  d.onState(({state,reason})=>{if(state==='idle'&&recording&&reason!=='stopped')unexpected()});
+  return{start:()=>d.start(),stop:()=>d.stop()};
+}
+function unexpected(){recording=false;stopTimer();setUI();$('stopAlert').classList.add('show');keepAwake(false)}
+function startTimer(){t0=Date.now()-elapsed*1000;tick=setInterval(()=>{elapsed=(Date.now()-t0)/1000;$('timer').textContent=fmt(elapsed)},500)}
+function stopTimer(){clearInterval(tick);tick=null}
+
+$('goBtn').addEventListener('click',()=>{
+  if(!engine){$('engineNote').textContent='この画面では音声の聞き取りが使えません（下の説明を見てください）。';return}
+  $('stopAlert').classList.remove('show');
+  if(!recording){
+    if(!elapsed){startClock=clock();finalTxt='';partial='';$('resBox').classList.remove('show');$('aiOut').textContent='';detect();showLive()}
+    const needMic=!$('micBox').hidden&&$('micSel').value&&!(micStream&&micStream.getAudioTracks()[0].readyState==='live');
+    const p=needMic?openMic().catch(()=>{}).then(()=>engine.start()):engine.start(); /* クリック直後に呼ぶ */
+    Promise.resolve(p).then(()=>{recording=true;startTimer();setUI();keepAwake(true);
+      if(!$('micBox').hidden&&$('micSel').value)$('micNote').textContent=micUsed?'選んだマイクで聞き取っています。':'このChromeでは選んだマイクを渡せず、スマホ本体のマイクで聞き取っています。Chromeを最新にすると使えることがあります。'}).catch(err=>{
+      $('engineNote').textContent=(err&&err.code==='not_granted')?'マイクが許可されませんでした。':'聞き取りを始められませんでした。もう一度押してください。'});
+  }else{
+    recording=false;stopTimer();setUI();keepAwake(false);
+    Promise.resolve(engine.stop()).finally(finish);
+  }
+});
+
+function finish(){
+  partial='';detect();render(true);showLive();
+  const ok=items.filter(i=>i.full).length;
+  const when=new Date(),stamp=`${when.getMonth()+1}/${when.getDate()} ${String(when.getHours()).padStart(2,'0')}:${String(when.getMinutes()).padStart(2,'0')}`;
+  last={stamp,site:$('siteName').value.trim(),time:fmt(elapsed),ok,total:items.length,
+    start:startClock,end:clock(),detail:items.map(i=>`${i.full?'○':i.hit?'△':'×'} ${i.name}${i.noY?'':'ヨシ'}${i.full?`（${i.full}回）`:''}`)};
+  $('resSum').innerHTML=esc(`${last.stamp}　${last.site||'現場名なし'}　${last.start}〜${last.end}（${last.time}）`)+'<br>'+last.detail.map(esc).join('<br>');
+  $('resBox').classList.add('show');
+  const h=ls.get('sv_hist',[]);h.unshift(last);ls.set('sv_hist',h.slice(0,30));drawHist();
+  elapsed=0;$('timer').textContent='00:00';setUI();
+  /* 音声そのものは保存していないので、消す作業はいらない */
+}
+function resultText(){return last?`【セーフボイス】${last.stamp} ${last.site||''}\n作業 ${last.start}〜${last.end}（${last.time}）　呼称 ${last.ok}/${last.total}\n${last.detail.join('\n')}`:''}
+$('copyBtn').addEventListener('click',()=>{navigator.clipboard.writeText(resultText()).then(()=>{$('copyBtn').textContent='コピーしました'},()=>{$('aiOut').textContent=resultText()})});
+
+$('aiBtn').addEventListener('click',async()=>{
+  if(!sample||!finalTxt){$('aiOut').textContent='聞き取った文字がありません。';return}
+  $('aiOut').textContent='確認中…';
+  try{const r=await sample.json(`あなたは電気通信工事の安全担当です。下の「文字起こし」は高所作業車で電柱作業をする作業員の音声を自動で文字にしたもので、聞き間違いを含みます。
+次の呼称それぞれについて、作業員が「〇〇ヨシ」と言ったと考えられるかを判定してください。聞き間違い（例：検電→献電、ヨシ→良し）は言ったものとして扱って構いません。
+呼称: ${items.map(i=>i.name+(i.noY?'':'ヨシ')).join('、')}
+文字起こし:
+${finalTxt.slice(-6000)}
+JSONだけで答えてください: {"items":[{"name":"呼称","said":true,"evidence":"根拠になった文字（なければ空）"}],"comment":"気づいた点を一言"}`,{modelTier:'quick'});
+    const lines=(r.items||[]).map(x=>`${x.said?'○':'×'} ${x.name}${x.evidence?`　「${x.evidence}」`:''}`);
+    $('aiOut').textContent='AIの判定\n'+lines.join('\n')+(r.comment?`\n${r.comment}`:'');
+  }catch(e){$('aiOut').textContent=e&&e.code==='not_granted'?'AIの利用が許可されませんでした。':'AIの確認に失敗しました。少し待ってからもう一度どうぞ。'}
+});
+
+function drawHist(){const h=ls.get('sv_hist',[]);
+  $('hist').innerHTML=h.length?h.map(x=>`<li><span>${esc(x.stamp)}　${esc(x.site||'現場名なし')}<br><span class="sample">${esc(x.detail.join('　'))}</span></span><b>${x.ok}/${x.total}</b></li>`).join(''):'<li class="sample">まだ記録はありません。</li>'}
+
+$('cfg').value=cfgText;
+$('saveCfg').addEventListener('click',()=>{cfgText=$('cfg').value.trim()||DEF;ls.set('sv_cfg',cfgText);parse();detect();$('saveCfg').textContent='保存しました'});
+$('resetCfg').addEventListener('click',()=>{cfgText=DEF;$('cfg').value=DEF;ls.set('sv_cfg',DEF);parse();detect()});
+
+parse();render();setUI();drawHist();
+const inClaude=!!(window.claude&&window.claude.use);
+if(SR&&!inClaude&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){$('micBox').hidden=false;const m=ls.get('sv_mic','');if(m){const o=document.createElement('option');o.value=m;o.textContent='前回のマイク';$('micSel').appendChild(o);$('micSel').value=m}}
+if(SR){engine=makeBrowserEngine();$('engineNote').textContent='画面はつけたまま胸ポケットに入れてください。音声は保存せず、文字だけをチェックします。'}
+else $('engineNote').textContent='聞き取りの準備中…';
+if(window.claude&&window.claude.use){
+  const to=ms=>new Promise(r=>setTimeout(()=>r(null),ms));
+  Promise.race([window.claude.use('dictation'),to(8000)]).then(d=>{
+    if(d){engine=makeClaudeEngine(d);$('engineNote').textContent='画面はつけたまま胸ポケットに入れてください。音声は保存せず、文字だけをチェックします。'}
+    else if(!SR)$('engineNote').textContent='この端末・アプリでは音声の聞き取りが使えません。AndroidのChromeかパソコンで開いてください。';
+  }).catch(()=>{});
+  window.claude.use('sample').then(s=>{if(s){sample=s;$('aiBtn').hidden=false}}).catch(()=>{});
+}
+}
+</script>
+</body>
+</html>
